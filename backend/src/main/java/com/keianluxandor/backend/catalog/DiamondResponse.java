@@ -24,7 +24,11 @@ public record DiamondResponse(
         BigDecimal lwRatio,
         BigDecimal tablePct,
         BigDecimal depthPct,
-        String videoUrl) {
+        String videoUrl,
+        String certificateUrl,
+        boolean laserInscription,
+        String girdle,
+        String culet) {
 
     static DiamondResponse from(DiamondDetails d) {
         return new DiamondResponse(
@@ -48,7 +52,11 @@ public record DiamondResponse(
                 lengthToWidth(d.getLengthMm(), d.getWidthMm()),
                 d.getTablePct(),
                 d.getDepthPct(),
-                d.getVideoUrl());
+                d.getVideoUrl(),
+                d.getCertificateUrl(),
+                d.isLaserInscription(),
+                d.getGirdle(),
+                d.getCulet());
     }
 
     // The lab's official page where a customer types the report number

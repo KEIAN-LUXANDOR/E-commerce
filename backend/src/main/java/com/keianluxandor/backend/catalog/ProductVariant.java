@@ -44,6 +44,22 @@ public class ProductVariant {
     protected ProductVariant() {
     }
 
+    // Admin: the one sellable piece of a diamond (price and stock)
+    ProductVariant(UUID productId, String sku, String name, long pricePaise, Long mrpPaise, int stockQuantity) {
+        this.productId = productId;
+        this.active = true;
+        this.sortOrder = 0;
+        update(sku, name, pricePaise, mrpPaise, stockQuantity);
+    }
+
+    void update(String sku, String name, long pricePaise, Long mrpPaise, int stockQuantity) {
+        this.sku = sku;
+        this.name = name;
+        this.pricePaise = pricePaise;
+        this.mrpPaise = mrpPaise;
+        this.stockQuantity = stockQuantity;
+    }
+
     public UUID getId() {
         return id;
     }

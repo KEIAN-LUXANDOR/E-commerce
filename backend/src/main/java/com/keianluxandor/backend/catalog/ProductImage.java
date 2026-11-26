@@ -32,6 +32,17 @@ public class ProductImage {
     protected ProductImage() {
     }
 
+    ProductImage(UUID productId, String url, String altText, int sortOrder) {
+        this.productId = productId;
+        this.url = url;
+        this.altText = altText;
+        this.sortOrder = sortOrder;
+    }
+
+    void moveTo(int sortOrder) {
+        this.sortOrder = sortOrder;
+    }
+
     public UUID getId() {
         return id;
     }

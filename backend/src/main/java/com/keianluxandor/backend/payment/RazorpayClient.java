@@ -85,6 +85,55 @@ public class RazorpayClient {
         return orderId;
     }
 
+    // A refund at Razorpay: its id (e.g. "rfnd_Pa1b2C3d4E5f6G") and status ("pending", "processed", "failed")
+    public record RazorpayRefund(String id, String status) {
+    }
+
+    // Sends a refund of this amount (in the payment's currency) back to the customer's card or account.
+    // notes.refund_id = our refund id, so a refund that was created but not saved on our side can be found again.
+    public RazorpayRefund createRefund(String paymentId, long amountPaise, String ourRefundId) {
+        Map<String, Object> response = restClient.post()
+                .uri("/payments/{id}/refund", paymentId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of(
+                        "amount", amountPaise,
+                        "speed", "normal",
+                        "receipt", ourRefundId,
+                        "notes", Map.of("refund_id", ourRefundId)))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() { });
+        return toRefund(response);
+    }
+
+    // A refund we asked for earlier, found by our own id in its notes. null if there is none.
+    public RazorpayRefund findRefund(String paymentId, String ourRefundId) {
+        Map<String, Object> response = restClient.get()
+                .uri("/payments/{id}/refunds?count=100", paymentId)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() { });
+        if (response == null || !(response.get("items") instanceof java.util.List<?> items)) {
+            return null;
+        }
+        for (Object item : items) {
+            if (item instanceof Map<?, ?> refund && refund.get("notes") instanceof Map<?, ?> notes
+                    && ourRefundId.equals(notes.get("refund_id"))) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> found = (Map<String, Object>) refund;
+                return toRefund(found);
+            }
+        }
+        return null;
+    }
+
+    private static RazorpayRefund toRefund(Map<String, Object> response) {
+        Object id = response == null ? null : response.get("id");
+        if (!(id instanceof String refundId) || refundId.isBlank()) {
+            throw new IllegalStateException("Razorpay did not return a refund id");
+        }
+        Object status = response.get("status");
+        return new RazorpayRefund(refundId, status instanceof String s ? s : "pending");
+    }
+
     // Checkout success: signature = HMAC-SHA256(razorpay_order_id + "|" + razorpay_payment_id, key secret)
     public boolean isValidPaymentSignature(String razorpayOrderId, String razorpayPaymentId, String signature) {
         if (!isConfigured()) {

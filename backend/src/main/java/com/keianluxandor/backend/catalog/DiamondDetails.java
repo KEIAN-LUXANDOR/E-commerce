@@ -90,7 +90,54 @@ public class DiamondDetails {
     @Column(name = "video_url", length = 1000)
     private String videoUrl;
 
+    // ---- V21: extra certificate details (all optional) ----
+
+    // Link to the lab's PDF of this report
+    @Column(name = "certificate_url", length = 1000)
+    private String certificateUrl;
+
+    // Report number laser-inscribed on the girdle
+    @Column(name = "laser_inscription", nullable = false)
+    private boolean laserInscription;
+
+    @Column(length = 60)
+    private String girdle;
+
+    @Column(length = 30)
+    private String culet;
+
     protected DiamondDetails() {
+    }
+
+    // Admin: grading details of a new diamond
+    DiamondDetails(UUID productId) {
+        this.productId = productId;
+    }
+
+    void apply(DiamondInput d) {
+        this.origin = d.origin();
+        this.shape = d.shape();
+        this.carat = d.carat();
+        this.color = d.color();
+        this.clarity = d.clarity();
+        this.cut = d.cut();
+        this.polish = d.polish();
+        this.symmetry = d.symmetry();
+        this.fluorescence = d.fluorescence();
+        this.lab = d.lab();
+        this.quickShip = Boolean.TRUE.equals(d.quickShip());
+        this.certificateNumber = d.certificateNumber();
+        this.certificateUrl = d.certificateUrl();
+        this.laserInscription = Boolean.TRUE.equals(d.laserInscription());
+        this.growthType = d.growthType();
+        this.lengthMm = d.lengthMm();
+        this.widthMm = d.widthMm();
+        this.depthMm = d.depthMm();
+        this.tablePct = d.tablePct();
+        this.depthPct = d.depthPct();
+        this.girdle = d.girdle();
+        this.culet = d.culet();
+        this.videoUrl = d.videoUrl();
     }
 
     public UUID getProductId() { return productId; }
@@ -113,4 +160,8 @@ public class DiamondDetails {
     public BigDecimal getTablePct() { return tablePct; }
     public BigDecimal getDepthPct() { return depthPct; }
     public String getVideoUrl() { return videoUrl; }
+    public String getCertificateUrl() { return certificateUrl; }
+    public boolean isLaserInscription() { return laserInscription; }
+    public String getGirdle() { return girdle; }
+    public String getCulet() { return culet; }
 }

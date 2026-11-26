@@ -10,6 +10,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import org.hibernate.annotations.Formula;
@@ -40,6 +41,9 @@ public class Product {
 
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
     
     // Lowest active price of this product. Read-only, used for "sort by price".
     @Formula("(select min(v.price_paise) from product_variants v where v.product_id = id and v.active)")
@@ -49,6 +53,35 @@ public class Product {
     @Formula("(select d.carat from diamond_details d where d.product_id = id)")
     private BigDecimal carat;
     protected Product() {
+    }
+
+    // Admin: a new diamond
+    Product(String slug, String name, String description, ProductStatus status) {
+        this.slug = slug;
+        this.name = name;
+        this.description = description;
+        this.status = status;
+        this.updatedAt = Instant.now();
+    }
+
+    void update(String slug, String name, String description, ProductStatus status) {
+        this.slug = slug;
+        this.name = name;
+        this.description = description;
+        this.status = status;
+    }
+
+    void changeStatus(ProductStatus status) {
+        this.status = status;
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        this.updatedAt = Instant.now();
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 
     public UUID getId() {

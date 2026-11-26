@@ -15,10 +15,13 @@ public class RazorpayWebhookService {
 
     private final WebhookEventRepository eventRepository;
     private final PaymentService paymentService;
+    private final RefundService refundService;
 
-    public RazorpayWebhookService(WebhookEventRepository eventRepository, PaymentService paymentService) {
+    public RazorpayWebhookService(WebhookEventRepository eventRepository, PaymentService paymentService,
+                                  RefundService refundService) {
         this.eventRepository = eventRepository;
         this.paymentService = paymentService;
+        this.refundService = refundService;
     }
 
     // One transaction: if processing fails, the event is NOT marked as done, so Razorpay's retry works
@@ -40,11 +43,12 @@ public class RazorpayWebhookService {
         String paymentId = text(event, "payload", "payment", "entity", "id");
         String razorpayOrderId = text(event, "payload", "payment", "entity", "order_id");
         Long amountPaise = number(event, "payload", "payment", "entity", "amount");
+        String refundId = text(event, "payload", "refund", "entity", "id");
 
         // Razorpay may deliver the same event more than once: handle each event only once
         String eventKey = (eventIdHeader != null && !eventIdHeader.isBlank())
                 ? eventIdHeader.trim()
-                : type + ":" + paymentId;
+                : type + ":" + (refundId != null ? refundId : paymentId);
         if (eventRepository.recordIfNew(cut(eventKey, 100), cut(type, 60)) == 0) {
             log.info("Razorpay webhook {} was already processed", eventKey);
             return;
@@ -58,8 +62,15 @@ public class RazorpayWebhookService {
                 }
                 paymentService.handleCapturedPayment(razorpayOrderId, paymentId, amountPaise);
             }
-            case "payment.failed" -> log.info("Razorpay payment failed for {}: {}", razorpayOrderId,
-                    text(event, "payload", "payment", "entity", "error_description"));
+            case "payment.failed" -> {
+                String reason = text(event, "payload", "payment", "entity", "error_description");
+                log.info("Razorpay payment failed for {}: {}", razorpayOrderId, reason);
+                if (razorpayOrderId != null) {
+                    paymentService.handleFailedPayment(razorpayOrderId, reason);
+                }
+            }
+            case "refund.processed", "refund.failed" -> refundService.onRefundWebhook(type, refundId,
+                    text(event, "payload", "refund", "entity", "notes", "refund_id"));
             default -> log.info("Ignored Razorpay webhook event {}", type);
         }
     }

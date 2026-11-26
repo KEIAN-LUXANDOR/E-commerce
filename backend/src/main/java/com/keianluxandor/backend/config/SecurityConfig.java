@@ -46,6 +46,12 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, PUBLIC_AUTH_POSTS).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                 .requestMatchers("/error").permitAll()
+                // Public: banners, delivery check, newsletter email links
+                .requestMatchers(HttpMethod.GET, "/api/v1/banners/**", "/api/v1/delivery/**", "/api/v1/pincodes/**",
+                        "/api/v1/newsletter/confirm", "/api/v1/newsletter/unsubscribe").permitAll()
+                // Public forms (rate-limited; they still need the CSRF token from /auth/csrf)
+                .requestMatchers(HttpMethod.POST, "/api/v1/enquiries", "/api/v1/newsletter", "/api/v1/orders/track")
+                        .permitAll()
                 // Admin only: product management, all orders
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 // Everything else needs a logged-in user

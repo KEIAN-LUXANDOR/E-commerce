@@ -18,9 +18,16 @@ public record OrderResponse(
         Instant expiresAt,
         Instant paidAt,
         Instant cancelledAt,
-        String cancelReason) {
+        String cancelReason,
+        String couponCode,
+        ShipmentResponse shipment,
+        ReturnSummaryResponse returnRequest) {
 
-    static OrderResponse from(CustomerOrder order) {
+    public static OrderResponse from(CustomerOrder order) {
+        return from(order, null);
+    }
+
+    public static OrderResponse from(CustomerOrder order, ReturnSummaryResponse returnRequest) {
         return new OrderResponse(
                 order.getOrderNumber(),
                 order.getStatus(),
@@ -36,6 +43,9 @@ public record OrderResponse(
                 order.getExpiresAt(),
                 order.getPaidAt(),
                 order.getCancelledAt(),
-                order.getCancelReason());
+                order.getCancelReason(),
+                order.getCouponCode(),
+                ShipmentResponse.of(order),
+                returnRequest);
     }
 }

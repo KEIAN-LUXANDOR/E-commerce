@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -33,6 +34,7 @@ import com.keianluxandor.backend.catalog.StockService;
 import com.keianluxandor.backend.common.ConflictException;
 import com.keianluxandor.backend.common.NotFoundException;
 import com.keianluxandor.backend.common.PageResponse;
+import com.keianluxandor.backend.coupon.CouponService;
 import com.keianluxandor.backend.user.EmailVerificationGuard;
 
 @Service
@@ -50,6 +52,10 @@ public class OrderService {
     private final EmailVerificationGuard emailVerificationGuard;
     private final ShippingCountries shippingCountries;
     private final String storeCurrency;
+    private final OrderHistory history;
+    private final InvoiceIssuer invoiceIssuer;
+    private final ReturnSummaryQuery returnSummaries;
+    private final CouponService couponService;
 
     // Used to re-read an order after locking it (see confirmPayment)
     @PersistenceContext
@@ -61,7 +67,11 @@ public class OrderService {
                         AddressRepository addressRepository,
                         EmailVerificationGuard emailVerificationGuard,
                         ShippingCountries shippingCountries,
-                        @Value("${app.store.currency:USD}") String storeCurrency) {
+                        @Value("${app.store.currency:USD}") String storeCurrency,
+                        OrderHistory history,
+                        InvoiceIssuer invoiceIssuer,
+                        ReturnSummaryQuery returnSummaries,
+                        CouponService couponService) {
         this.orderRepository = orderRepository;
         this.cartService = cartService;
         this.stockService = stockService;
@@ -69,6 +79,10 @@ public class OrderService {
         this.emailVerificationGuard = emailVerificationGuard;
         this.shippingCountries = shippingCountries;
         this.storeCurrency = storeCurrency;
+        this.history = history;
+        this.invoiceIssuer = invoiceIssuer;
+        this.returnSummaries = returnSummaries;
+        this.couponService = couponService;
     }
 
     // Creates an order from the cart and reserves the diamonds.
@@ -127,6 +141,12 @@ public class OrderService {
                     line.pricePaise());
         }
 
+        // Coupon in the cart: checked again now (its usage limit may have been reached meanwhile)
+        if (cart.couponId() != null && cart.discountPaise() > 0) {
+            couponService.requireUsableForOrder(cart.couponId(), userId);
+            order.applyCoupon(cart.couponId(), cart.coupon().code(), cart.discountPaise());
+        }
+
         try {
             orderRepository.saveAndFlush(order);
         } catch (DataIntegrityViolationException e) {
@@ -135,6 +155,8 @@ public class OrderService {
         }
 
         cart.items().forEach(line -> cartService.removeItem(userId, line.variantId()));
+        couponService.removeFromCart(userId);
+        history.record(order.getId(), OrderStatus.PENDING_PAYMENT, userId, OrderHistory.CUSTOMER, null);
 
         return OrderResponse.from(order);
     }
@@ -147,8 +169,11 @@ public class OrderService {
         Page<CustomerOrder> result = orderRepository.findByUserIdOrderByCreatedAtDesc(
                 userId, PageRequest.of(safePage, safeSize));
 
+        Map<UUID, ReturnSummaryResponse> returns = returnSummaries.latestFor(
+                result.getContent().stream().map(CustomerOrder::getId).toList());
+
         return new PageResponse<>(
-                result.getContent().stream().map(OrderResponse::from).toList(),
+                result.getContent().stream().map(o -> OrderResponse.from(o, returns.get(o.getId()))).toList(),
                 result.getNumber(),
                 result.getSize(),
                 result.getTotalElements(),
@@ -158,7 +183,7 @@ public class OrderService {
     @Transactional(readOnly = true)
     public OrderResponse getOrder(UUID userId, String orderNumber) {
         return orderRepository.findByOrderNumberAndUserId(orderNumber, userId)
-                .map(OrderResponse::from)
+                .map(order -> OrderResponse.from(order, returnSummaries.latestFor(order.getId())))
                 .orElseThrow(() -> new NotFoundException("Order not found."));
     }
 
@@ -172,7 +197,7 @@ public class OrderService {
             throw new ConflictException("Only unpaid orders can be cancelled.");
         }
 
-        cancelAndRelease(order, "CUSTOMER_CANCELLED");
+        cancelAndRelease(order, "CUSTOMER_CANCELLED", userId, OrderHistory.CUSTOMER);
         return OrderResponse.from(order);
     }
 
@@ -186,7 +211,7 @@ public class OrderService {
                 || order.getExpiresAt().isAfter(Instant.now())) {
             return false;
         }
-        cancelAndRelease(order, "PAYMENT_TIMEOUT");
+        cancelAndRelease(order, "PAYMENT_TIMEOUT", null, OrderHistory.SYSTEM);
         return true;
     }
 
@@ -206,6 +231,7 @@ public class OrderService {
         return switch (order.getStatus()) {
             case PENDING_PAYMENT -> {
                 order.markPaid(now);
+                afterPaid(order);
                 yield PaymentOutcome.PAID;
             }
             case PAID, SHIPPED, DELIVERED -> PaymentOutcome.ALREADY_PAID;
@@ -213,6 +239,7 @@ public class OrderService {
                 // Paid after the order expired or was cancelled: take the diamonds again if nobody bought them
                 if (reserveAll(order)) {
                     order.reopenAsPaid(now);
+                    afterPaid(order);
                     yield PaymentOutcome.PAID;
                 }
                 yield PaymentOutcome.NEEDS_REFUND;
@@ -221,13 +248,40 @@ public class OrderService {
         };
     }
 
-    // Puts every diamond back on sale and marks the order CANCELLED.
-    void cancelAndRelease(CustomerOrder order, String reason) {
+    // History line and invoice number for an order that has just been paid
+    private void afterPaid(CustomerOrder order) {
+        history.record(order.getId(), OrderStatus.PAID, null, OrderHistory.RAZORPAY, null);
+        invoiceIssuer.issueIfMissing(order.getId());
+    }
+
+    // Puts every diamond back on sale and marks an UNPAID order CANCELLED.
+    void cancelAndRelease(CustomerOrder order, String reason, UUID actorId, String actorName) {
+        releaseStock(order);
+        order.cancel(reason, Instant.now());
+        history.record(order.getId(), OrderStatus.CANCELLED, actorId, actorName, reason);
+    }
+
+    // Puts every diamond of the order back on sale (order cancelled, or a returned diamond received)
+    public void releaseStock(CustomerOrder order) {
         order.getItems().stream()
                 .map(OrderItem::getVariantId)
                 .filter(Objects::nonNull)
                 .forEach(stockService::releaseOne);
-        order.cancel(reason, Instant.now());
+    }
+
+    // Admin cancels an order. Unpaid: just cancelled. Paid (not shipped): cancelled, and the caller refunds it.
+    // The order row must already be locked by the caller.
+    @Transactional
+    public void cancelByAdmin(CustomerOrder order, String reason, UUID adminId, String adminName) {
+        switch (order.getStatus()) {
+            case PENDING_PAYMENT -> cancelAndRelease(order, reason, adminId, adminName);
+            case PAID -> {
+                releaseStock(order);
+                order.cancelPaid(reason, Instant.now());
+                history.record(order.getId(), OrderStatus.CANCELLED, adminId, adminName, reason);
+            }
+            default -> throw new ConflictException("Only unpaid or paid (not yet shipped) orders can be cancelled.");
+        }
     }
 
     // Reserves every diamond of the order again. If one is already gone, gives back the ones taken.

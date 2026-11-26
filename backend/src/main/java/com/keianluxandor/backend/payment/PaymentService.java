@@ -34,17 +34,20 @@ public class PaymentService {
     private final OrderEmailService orderEmailService;
     private final PaymentRepository paymentRepository;
     private final RazorpayClient razorpay;
+    private final RefundService refundService;
 
     public PaymentService(OrderRepository orderRepository,
                           OrderService orderService,
                           OrderEmailService orderEmailService,
                           PaymentRepository paymentRepository,
-                          RazorpayClient razorpay) {
+                          RazorpayClient razorpay,
+                          RefundService refundService) {
         this.orderRepository = orderRepository;
         this.orderService = orderService;
         this.orderEmailService = orderEmailService;
         this.paymentRepository = paymentRepository;
         this.razorpay = razorpay;
+        this.refundService = refundService;
     }
 
     // Creates a new Razorpay order for this payment attempt.
@@ -161,12 +164,14 @@ public class PaymentService {
             // The customer paid twice for the same order (e.g. two browser tabs).
             // The first payment counts; this one must be refunded.
             payment.markRefundRequired(razorpayPaymentId);
-            log.warn("Duplicate payment {} for order {} must be refunded", razorpayPaymentId, payment.getOrderId());
+            log.warn("Duplicate payment {} for order {} will be refunded", razorpayPaymentId, payment.getOrderId());
+            refundService.requestForUnusablePayment(payment, Refund.Reason.DUPLICATE_PAYMENT);
             orderEmailService.sendDuplicatePaymentNotice(payment.getOrderId(), payment.getAmountPaise());
         } else if (outcome == PaymentOutcome.NEEDS_REFUND) {
             // Paid after the order expired and the diamond was sold to someone else
             payment.markRefundRequired(razorpayPaymentId);
-            log.warn("Payment {} for order {} must be refunded ({})", razorpayPaymentId, payment.getOrderId(), outcome);
+            log.warn("Payment {} for order {} will be refunded ({})", razorpayPaymentId, payment.getOrderId(), outcome);
+            refundService.requestForUnusablePayment(payment, Refund.Reason.LATE_PAYMENT);
             orderEmailService.sendRefundNotice(payment.getOrderId(), payment.getAmountPaise());
         } else {
             payment.markPaid(razorpayPaymentId);
@@ -176,6 +181,15 @@ public class PaymentService {
             }
         }
         return payment.getStatus();
+    }
+
+    // Webhook: the card or bank declined this attempt. The customer can still pay with another card
+    // while the order's payment time lasts.
+    @Transactional
+    public void handleFailedPayment(String razorpayOrderId, String reason) {
+        paymentRepository.findByProviderOrderIdForUpdate(razorpayOrderId).ifPresentOrElse(
+                payment -> payment.markFailed(reason),
+                () -> log.warn("Failed-payment webhook for a Razorpay order we don't know: {}", razorpayOrderId));
     }
 
     private CustomerOrder findOrder(UUID userId, String orderNumber) {
