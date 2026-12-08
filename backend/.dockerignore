@@ -1,0 +1,11 @@
+.git
+.idea
+.settings
+.vscode
+.mvn
+dev
+logs
+local-secrets.properties
+*.log
+*.class
+*.tar
