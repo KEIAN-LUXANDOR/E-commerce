@@ -19,3 +19,6 @@ deploy/*.env
 backend/local-secrets.properties
 *.tar
 *.dump
+
+# Local archives
+*.zip
