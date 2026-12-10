@@ -2,6 +2,8 @@ package com.keianluxandor.backend.catalog;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 public record DiamondResponse(
         DiamondGrades.Origin origin,
@@ -44,7 +46,7 @@ public record DiamondResponse(
                 d.getLab(),
                 d.isQuickShip(),
                 d.getCertificateNumber(),
-                d.getCertificateNumber() == null ? null : verifyPage(d.getLab()),
+                verifyUrl(d.getLab(), d.getCertificateNumber()),
                 d.getGrowthType(),
                 d.getLengthMm(),
                 d.getWidthMm(),
@@ -59,11 +61,17 @@ public record DiamondResponse(
                 d.getCulet());
     }
 
-    // The lab's official page where a customer types the report number
-    private static String verifyPage(DiamondGrades.Lab lab) {
+    // The lab's official page showing this diamond's report, e.g.
+    // https://www.igi.org/Verify-Your-Report/?r=789614317
+    // No certificate number (or a lab without direct links) = no link, so the website hides the button.
+    static String verifyUrl(DiamondGrades.Lab lab, String certificateNumber) {
+        if (lab == null || certificateNumber == null || certificateNumber.isBlank()) {
+            return null;
+        }
+        String number = URLEncoder.encode(certificateNumber.trim(), StandardCharsets.UTF_8);
         return switch (lab) {
-            case GIA -> "https://www.gia.edu/report-check";
-            case IGI -> "https://www.igi.org/verify-your-report/";
+            case IGI -> "https://www.igi.org/Verify-Your-Report/?r=" + number;
+            case GIA -> "https://www.gia.edu/report-check?reportno=" + number;
             case HRD -> null;
         };
     }
