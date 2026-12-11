@@ -64,7 +64,7 @@ public class OrderEmailService {
             text.append("\nTotal paid: ").append(money(order.getTotalPaise(), currency)).append("\n\n")
                     .append("Delivery address:\n").append(address(order.getShippingAddress())).append('\n')
                     .append("We will email you again when your order is shipped.\n")
-                    .append("View your order: ").append(frontendUrl).append("/orders/")
+                    .append("View your order: ").append(frontendUrl).append("/account/orders/")
                     .append(order.getOrderNumber()).append("\n\n")
                     .append("Keian Luxandor");
 

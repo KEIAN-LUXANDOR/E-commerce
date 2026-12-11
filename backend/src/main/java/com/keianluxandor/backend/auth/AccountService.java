@@ -2,7 +2,10 @@ package com.keianluxandor.backend.auth;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Locale;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -21,6 +24,8 @@ import com.keianluxandor.backend.user.UserStatus;
 @Service
 public class AccountService {
 
+    private static final Logger log = LoggerFactory.getLogger(AccountService.class);
+
     private static final Duration VERIFY_LINK_VALID = Duration.ofHours(24);
     private static final Duration RESET_LINK_VALID = Duration.ofMinutes(30);
     private static final String INVALID_LINK = "This link is invalid or has expired. Please request a new one.";
@@ -30,6 +35,7 @@ public class AccountService {
     private final EmailService emailService;
     private final PasswordEncoder passwordEncoder;
     private final EmailRateLimiter rateLimiter;
+    private final AccountEmailBudget emailBudget;
     private final LoginAttemptService loginAttempts;
     private final String frontendUrl;
 
@@ -38,6 +44,7 @@ public class AccountService {
                           EmailService emailService,
                           PasswordEncoder passwordEncoder,
                           EmailRateLimiter rateLimiter,
+                          AccountEmailBudget emailBudget,
                           LoginAttemptService loginAttempts,
                           @Value("${app.frontend-url}") String frontendUrl) {
         this.userRepository = userRepository;
@@ -45,6 +52,7 @@ public class AccountService {
         this.emailService = emailService;
         this.passwordEncoder = passwordEncoder;
         this.rateLimiter = rateLimiter;
+        this.emailBudget = emailBudget;
         this.loginAttempts = loginAttempts;
         this.frontendUrl = frontendUrl;
     }
@@ -52,6 +60,10 @@ public class AccountService {
     // Called right after registration, and by "resend"
     @Transactional
     public void sendVerificationEmail(User user) {
+        if (!emailBudget.tryUse()) {
+            log.warn("Hourly limit for account emails reached: verification email not sent");
+            return;
+        }
         String token = tokenService.create(user, TokenType.EMAIL_VERIFICATION, VERIFY_LINK_VALID);
         String link = frontendUrl + "/verify-email?token=" + token;
 
@@ -60,13 +72,14 @@ public class AccountService {
                 + "Please confirm your email address by opening this link:\n"
                 + link + "\n\n"
                 + "The link is valid for 24 hours.\n"
-                + "If you did not create an account, you can ignore this email.");
+                + "If you did not create an account, you can ignore this email.\n\n"
+                + "Keian Luxandor");
     }
 
     // Always looks the same to the caller, whether or not the email exists
     @Transactional
     public void resendVerification(String email) {
-        if (!rateLimiter.tryAcquire("verify:" + email)) {
+        if (!rateLimiter.tryAcquire("verify:" + normalize(email))) {
             return;
         }
         userRepository.findByEmailIgnoreCase(email)
@@ -80,15 +93,20 @@ public class AccountService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, INVALID_LINK));
         user.markEmailVerified();
     }
+
     // Always looks the same to the caller, whether or not the email exists
     @Transactional
     public void requestPasswordReset(String email) {
-        if (!rateLimiter.tryAcquire("reset:" + email)) {
+        if (!rateLimiter.tryAcquire("reset:" + normalize(email))) {
             return;
         }
         userRepository.findByEmailIgnoreCase(email)
                 .filter(user -> user.getStatus() == UserStatus.ACTIVE)
                 .ifPresent(user -> {
+                    if (!emailBudget.tryUse()) {
+                        log.warn("Hourly limit for account emails reached: password reset email not sent");
+                        return;
+                    }
                     String token = tokenService.create(user, TokenType.PASSWORD_RESET, RESET_LINK_VALID);
                     String link = frontendUrl + "/reset-password?token=" + token;
 
@@ -97,7 +115,8 @@ public class AccountService {
                             + "We received a request to reset your password. Open this link to choose a new one:\n"
                             + link + "\n\n"
                             + "The link is valid for 30 minutes and can be used once.\n"
-                            + "If you did not ask for this, you can ignore this email. Your password will not change.");
+                            + "If you did not ask for this, you can ignore this email. Your password will not change.\n\n"
+                            + "Keian Luxandor");
                 });
     }
 
@@ -120,6 +139,11 @@ public class AccountService {
 
         // Clear any login lock from earlier wrong passwords
         loginAttempts.recordSuccess(user.getEmail());
+    }
+
+    // Same limit for "Tom@x.com" and "tom@x.com"
+    private static String normalize(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
     }
 
     // Send only after the database save succeeds, so we never email a code that wasn't saved

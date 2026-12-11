@@ -16,18 +16,23 @@ public class EmailService {
 
     private final JavaMailSender mailSender;
     private final String from;
+    private final String replyTo;
     private final boolean enabled;
 
     public EmailService(
             ObjectProvider<JavaMailSender> mailSenderProvider,
             @Value("${app.mail.from:no-reply@localhost}") String from,
+            @Value("${app.mail.reply-to:}") String replyTo,
             @Value("${app.mail.enabled:true}") boolean enabled) {
 
         this.mailSender = mailSenderProvider.getIfAvailable();
         this.from = from;
+        this.replyTo = replyTo;
         this.enabled = enabled;
     }
 
+    // Runs in the background. A failure is logged, never shown to the customer.
+    // The email body (which contains the secret link) is never logged.
     @Async
     public void send(String to, String subject, String text) {
 
@@ -44,6 +49,10 @@ public class EmailService {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
+            // Customer replies go to the shop's real mailbox, not to the no-reply address
+            if (replyTo != null && !replyTo.isBlank()) {
+                message.setReplyTo(replyTo);
+            }
             message.setTo(to);
             message.setSubject(subject);
             message.setText(text);
