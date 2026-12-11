@@ -4,12 +4,20 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 public record DiamondResponse(
         DiamondGrades.Origin origin,
         DiamondGrades.Shape shape,
         BigDecimal carat,
-        DiamondGrades.Color color,
+        // Ready to show: "D", "W-X" or "Fancy Vivid Pinkish Orange"
+        String color,
+        DiamondGrades.ColorType colorType,
+        DiamondGrades.FancyColor fancyColor,
+        DiamondGrades.FancyIntensity fancyIntensity,
+        String fancyOvertone,
         DiamondGrades.Clarity clarity,
         DiamondGrades.Cut cut,
         DiamondGrades.Finish polish,
@@ -33,7 +41,11 @@ public record DiamondResponse(
                 d.getOrigin(),
                 d.getShape(),
                 d.getCarat(),
-                d.getColor(),
+                colorLabel(d),
+                d.getColorType(),
+                d.getFancyColor(),
+                d.getFancyIntensity(),
+                d.getFancyOvertone(),
                 d.getClarity(),
                 d.getCut(),
                 d.getPolish(),
@@ -51,6 +63,39 @@ public record DiamondResponse(
                 d.getTablePct(),
                 d.getDepthPct(),
                 d.getVideoUrl());
+    }
+
+    // White: "D" or "W-X". Fancy: intensity + overtone + colour, e.g. "Fancy Vivid Pinkish Orange".
+    static String colorLabel(DiamondDetails d) {
+        if (d.getColorType() == DiamondGrades.ColorType.FANCY) {
+            List<String> parts = new ArrayList<>();
+            if (d.getFancyIntensity() != null) {
+                parts.add(words(d.getFancyIntensity().name()));
+            }
+            if (d.getFancyOvertone() != null && !d.getFancyOvertone().isBlank()) {
+                parts.add(d.getFancyOvertone().trim());
+            }
+            if (d.getFancyColor() != null) {
+                parts.add(words(d.getFancyColor().name()));
+            }
+            return parts.isEmpty() ? null : String.join(" ", parts);
+        }
+        return d.getColor() == null ? null : d.getColor().name().replace('_', '-');
+    }
+
+    // FANCY_VIVID -> "Fancy Vivid"
+    private static String words(String enumName) {
+        StringBuilder out = new StringBuilder();
+        for (String part : enumName.toLowerCase(Locale.ROOT).split("_")) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append(' ');
+            }
+            out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return out.toString();
     }
 
     // The lab's official page showing this diamond's report, e.g.

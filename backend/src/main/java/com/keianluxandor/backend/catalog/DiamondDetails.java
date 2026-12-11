@@ -30,10 +30,30 @@ public class DiamondDetails {
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal carat;
 
-    // columnDefinition: Hibernate would otherwise expect CHAR(1) for a length-1 column
+    // ---- Colour (V20): a white grade OR a fancy colour ----
+
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, columnDefinition = "varchar(1)")
+    @Column(name = "color_type", nullable = false, length = 5)
+    private DiamondGrades.ColorType colorType;
+
+    // White diamonds only (D, E ... W_X, Y_Z). Empty for fancy-colour diamonds.
+    @Enumerated(EnumType.STRING)
+    @Column(length = 3)
     private DiamondGrades.Color color;
+
+    // Fancy-colour diamonds only, e.g. PINK
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fancy_color", length = 10)
+    private DiamondGrades.FancyColor fancyColor;
+
+    // Fancy-colour diamonds only, e.g. FANCY_VIVID
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fancy_intensity", length = 15)
+    private DiamondGrades.FancyIntensity fancyIntensity;
+
+    // Optional secondary tint, e.g. "Pinkish" in "Fancy Vivid Pinkish Orange"
+    @Column(name = "fancy_overtone", length = 30)
+    private String fancyOvertone;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 4)
@@ -97,7 +117,11 @@ public class DiamondDetails {
     public DiamondGrades.Origin getOrigin() { return origin; }
     public DiamondGrades.Shape getShape() { return shape; }
     public BigDecimal getCarat() { return carat; }
+    public DiamondGrades.ColorType getColorType() { return colorType; }
     public DiamondGrades.Color getColor() { return color; }
+    public DiamondGrades.FancyColor getFancyColor() { return fancyColor; }
+    public DiamondGrades.FancyIntensity getFancyIntensity() { return fancyIntensity; }
+    public String getFancyOvertone() { return fancyOvertone; }
     public DiamondGrades.Clarity getClarity() { return clarity; }
     public DiamondGrades.Cut getCut() { return cut; }
     public DiamondGrades.Finish getPolish() { return polish; }
