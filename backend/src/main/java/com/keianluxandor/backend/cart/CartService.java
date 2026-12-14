@@ -1,5 +1,8 @@
 package com.keianluxandor.backend.cart;
 
+import com.keianluxandor.backend.coupon.AppliedCoupon;
+import com.keianluxandor.backend.coupon.CouponService;
+
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,10 +24,13 @@ public class CartService {
 
     private final CartItemRepository cartRepository;
     private final ProductService productService;
+    private final CouponService couponService;
 
-    public CartService(CartItemRepository cartRepository, ProductService productService) {
+    public CartService(CartItemRepository cartRepository, ProductService productService,
+                       CouponService couponService) {
         this.cartRepository = cartRepository;
         this.productService = productService;
+        this.couponService = couponService;
     }
 
     @Transactional(readOnly = true)
@@ -56,7 +62,15 @@ public class CartService {
 
         boolean hasUnavailableItems = lines.stream().anyMatch(line -> !line.available());
 
-        return new CartResponse(lines, lines.size(), subtotalPaise, hasUnavailableItems);
+        // Coupon: only counted while it is still valid for this cart (dates, minimum, limits)
+        AppliedCoupon applied = couponService.priceCart(userId, subtotalPaise);
+        if (applied == null) {
+            return new CartResponse(lines, lines.size(), subtotalPaise, hasUnavailableItems,
+                    null, 0, subtotalPaise, null);
+        }
+        return new CartResponse(lines, lines.size(), subtotalPaise, hasUnavailableItems,
+                new CartResponse.Coupon(applied.code(), applied.discountPaise(), applied.description()),
+                applied.discountPaise(), subtotalPaise - applied.discountPaise(), applied.couponId());
     }
 
     @Transactional
@@ -88,5 +102,6 @@ public class CartService {
     @Transactional
     public void clear(UUID userId) {
         cartRepository.clear(userId);
+        couponService.removeFromCart(userId);
     }
 }

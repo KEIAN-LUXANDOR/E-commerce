@@ -23,6 +23,13 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     // Admin: e.g. how many payments must be refunded
     long countByStatus(PaymentStatus status);
 
+    // The successful payment of an order (there is at most one: see payments_one_paid_per_order)
+    Optional<Payment> findFirstByOrderIdAndStatusIn(UUID orderId, List<PaymentStatus> statuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Payment p WHERE p.id = :id")
+    Optional<Payment> findByIdForUpdate(@Param("id") UUID id);
+
     // Locks the payment row, so the checkout callback and the webhook can't record it twice
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Payment p WHERE p.providerOrderId = :providerOrderId")

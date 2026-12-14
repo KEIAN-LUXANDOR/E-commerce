@@ -74,8 +74,36 @@ public class CustomerOrder {
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
 
-    @Column(name = "cancel_reason", length = 30)
+    @Column(name = "cancel_reason", length = 500)
     private String cancelReason;
+
+    // ---- V20: shipping and delivery ----
+
+    @Column(name = "shipped_at")
+    private Instant shippedAt;
+
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
+
+    @Column(name = "refunded_at")
+    private Instant refundedAt;
+
+    @Column(length = 60)
+    private String courier;
+
+    @Column(name = "tracking_number", length = 60)
+    private String trackingNumber;
+
+    @Column(name = "tracking_url", length = 500)
+    private String trackingUrl;
+
+    // ---- V23: coupon used by this order (code kept even if the coupon is deleted later) ----
+
+    @Column(name = "coupon_id")
+    private UUID couponId;
+
+    @Column(name = "coupon_code", length = 30)
+    private String couponCode;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -134,6 +162,57 @@ void markPaid(Instant now) {
     this.paidAt = now;
 }
 
+// Admin: the parcel has left with the courier
+public void markShipped(String courier, String trackingNumber, String trackingUrl, Instant now) {
+    if (status != OrderStatus.PAID) {
+        throw new IllegalStateException("Only paid orders can be shipped");
+    }
+    this.status = OrderStatus.SHIPPED;
+    this.courier = courier;
+    this.trackingNumber = trackingNumber;
+    this.trackingUrl = trackingUrl;
+    this.shippedAt = now;
+}
+
+// Admin: the courier has delivered the parcel
+public void markDelivered(Instant now) {
+    if (status != OrderStatus.SHIPPED) {
+        throw new IllegalStateException("Only shipped orders can be marked delivered");
+    }
+    this.status = OrderStatus.DELIVERED;
+    this.deliveredAt = now;
+}
+
+// Admin: cancels a paid order that has not shipped. The payment is refunded separately.
+public void cancelPaid(String reason, Instant now) {
+    if (status != OrderStatus.PAID) {
+        throw new IllegalStateException("Only paid orders that have not shipped can be cancelled this way");
+    }
+    this.status = OrderStatus.CANCELLED;
+    this.cancelledAt = now;
+    this.cancelReason = reason;
+}
+
+// All money for this order has been returned (cancelled after payment, or fully refunded return)
+public void markRefunded(Instant now) {
+    if (status != OrderStatus.CANCELLED && status != OrderStatus.DELIVERED && status != OrderStatus.PAID) {
+        throw new IllegalStateException("This order can't be marked refunded");
+    }
+    this.status = OrderStatus.REFUNDED;
+    this.refundedAt = now;
+}
+
+// Coupon discount, set once when the order is placed (before it is saved)
+void applyCoupon(UUID couponId, String couponCode, long discountPaise) {
+    if (discountPaise < 0 || discountPaise > subtotalPaise) {
+        throw new IllegalArgumentException("Discount can't be more than the subtotal");
+    }
+    this.couponId = couponId;
+    this.couponCode = couponCode;
+    this.discountPaise = discountPaise;
+    recalculateTotal();
+}
+
 // Payment arrived after the order had expired, and its diamonds could be reserved again
 void reopenAsPaid(Instant now) {
     if (status != OrderStatus.CANCELLED) {
@@ -176,4 +255,12 @@ void onCreate() {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public List<OrderItem> getItems() { return Collections.unmodifiableList(items); }
+    public Instant getShippedAt() { return shippedAt; }
+    public Instant getDeliveredAt() { return deliveredAt; }
+    public Instant getRefundedAt() { return refundedAt; }
+    public String getCourier() { return courier; }
+    public String getTrackingNumber() { return trackingNumber; }
+    public String getTrackingUrl() { return trackingUrl; }
+    public UUID getCouponId() { return couponId; }
+    public String getCouponCode() { return couponCode; }
 }

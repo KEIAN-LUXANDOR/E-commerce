@@ -52,6 +52,10 @@ public class Payment {
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
 
+    // Why the bank or card declined it, from Razorpay (V20)
+    @Column(name = "failure_reason", length = 300)
+    private String failureReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -81,6 +85,21 @@ public class Payment {
         this.status = PaymentStatus.REFUND_REQUIRED;
     }
 
+    // A declined attempt. Only an attempt that hasn't been paid can fail.
+    void markFailed(String reason) {
+        if (status == PaymentStatus.CREATED) {
+            this.status = PaymentStatus.FAILED;
+            this.failureReason = reason == null ? null : (reason.length() <= 300 ? reason : reason.substring(0, 300));
+        }
+    }
+
+    // All of this payment's money has been returned
+    void markRefunded() {
+        if (status == PaymentStatus.PAID || status == PaymentStatus.REFUND_REQUIRED) {
+            this.status = PaymentStatus.REFUNDED;
+        }
+    }
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();
@@ -102,6 +121,7 @@ public class Payment {
     public long getAmountPaise() { return amountPaise; }
     public String getCurrency() { return currency; }
     public PaymentStatus getStatus() { return status; }
+    public String getFailureReason() { return failureReason; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

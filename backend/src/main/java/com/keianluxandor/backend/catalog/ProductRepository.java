@@ -11,6 +11,10 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
 
     List<Product> findByStatusOrderByNameAsc(ProductStatus status);
 
+    boolean existsBySlug(String slug);
+
+    boolean existsBySlugAndIdNot(String slug, UUID id);
+
     Optional<Product> findBySlugAndStatus(String slug, ProductStatus status);
 
     List<Product> findByCategoryIdAndStatusOrderByNameAsc(UUID categoryId, ProductStatus status);

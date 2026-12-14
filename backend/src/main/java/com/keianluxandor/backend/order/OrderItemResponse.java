@@ -9,7 +9,7 @@ public record OrderItemResponse(
         String imageUrl,
         long pricePaise) {
 
-    static OrderItemResponse from(OrderItem item) {
+    public static OrderItemResponse from(OrderItem item) {
         return new OrderItemResponse(
                 item.getLineNumber(),
                 item.getProductSlug(),

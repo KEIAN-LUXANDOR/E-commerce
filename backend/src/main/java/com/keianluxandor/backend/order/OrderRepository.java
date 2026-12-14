@@ -21,6 +21,19 @@ public interface OrderRepository extends JpaRepository<CustomerOrder, UUID> {
 
     Optional<CustomerOrder> findByOrderNumberAndUserId(String orderNumber, UUID userId);
 
+    Optional<CustomerOrder> findByOrderNumber(String orderNumber);
+
+    // Admin actions: lock the order row by its number
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM CustomerOrder o WHERE o.orderNumber = :orderNumber")
+    Optional<CustomerOrder> findByOrderNumberForUpdate(@Param("orderNumber") String orderNumber);
+
+    // Packing list: paid orders waiting to be shipped, oldest payment first
+    List<CustomerOrder> findByStatusOrderByPaidAtAsc(OrderStatus status);
+
+    // Admin customer page: all orders of one customer, newest first
+    List<CustomerOrder> findByUserIdOrderByCreatedAtDesc(UUID userId);
+
     Page<CustomerOrder> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
 
     Optional<CustomerOrder> findFirstByUserIdAndStatus(UUID userId, OrderStatus status);

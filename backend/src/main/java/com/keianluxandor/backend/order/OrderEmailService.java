@@ -111,9 +111,76 @@ public class OrderEmailService {
         });
     }
 
+    // Razorpay accepted a refund for a cancelled order or a return
+    public void sendRefundStarted(UUID orderId, long amountMinor) {
+        CustomerOrder order = orderRepository.findById(orderId).orElse(null);
+        if (order == null) {
+            return;
+        }
+        userRepository.findById(order.getUserId()).ifPresent(user -> {
+            String text = "Hello " + user.getFullName() + ",\n\n"
+                    + "We have refunded " + money(amountMinor, order.getCurrency()) + " for order "
+                    + order.getOrderNumber() + " to your original payment method.\n\n"
+                    + "Depending on your bank it can take 5-10 working days to show on your statement.\n\n"
+                    + "Keian Luxandor";
+            sendAfterCommit(user.getEmail(), "Refund for order " + order.getOrderNumber(), text);
+        });
+    }
+
+    // Admin shipped the order
+    public void sendShipped(CustomerOrder order) {
+        userRepository.findById(order.getUserId()).ifPresent(user -> {
+            StringBuilder text = new StringBuilder();
+            text.append("Hello ").append(user.getFullName()).append(",\n\n")
+                    .append("Good news: your order ").append(order.getOrderNumber()).append(" is on its way.\n\n")
+                    .append("Courier: ").append(order.getCourier()).append('\n')
+                    .append("Tracking number: ").append(order.getTrackingNumber()).append('\n');
+            if (order.getTrackingUrl() != null) {
+                text.append("Track it here: ").append(order.getTrackingUrl()).append('\n');
+            }
+            text.append("\nThe parcel is fully insured and needs a signature on delivery.\n\n")
+                    .append("View your order: ").append(frontendUrl).append("/orders/")
+                    .append(order.getOrderNumber()).append("\n\nKeian Luxandor");
+            sendAfterCommit(user.getEmail(), "Order " + order.getOrderNumber() + " has shipped", text.toString());
+        });
+    }
+
+    // Admin marked the order delivered
+    public void sendDelivered(CustomerOrder order) {
+        userRepository.findById(order.getUserId()).ifPresent(user -> {
+            String text = "Hello " + user.getFullName() + ",\n\n"
+                    + "Your order " + order.getOrderNumber() + " has been delivered. We hope you love it.\n\n"
+                    + "If anything is not right, you can request a return from your order page within the return period.\n\n"
+                    + "View your order: " + frontendUrl + "/orders/" + order.getOrderNumber() + "\n\nKeian Luxandor";
+            sendAfterCommit(user.getEmail(), "Order " + order.getOrderNumber() + " delivered", text);
+        });
+    }
+
+    // Admin cancelled the order
+    public void sendCancelledByShop(CustomerOrder order, boolean refunded) {
+        userRepository.findById(order.getUserId()).ifPresent(user -> {
+            String text = "Hello " + user.getFullName() + ",\n\n"
+                    + "We are sorry: we have had to cancel your order " + order.getOrderNumber() + ".\n"
+                    + (refunded ? "The full amount is being refunded to your original payment method; we'll email "
+                            + "you when the refund has been sent.\n" : "")
+                    + "\nIf you have any questions, just reply to this email.\n\nKeian Luxandor";
+            sendAfterCommit(user.getEmail(), "Order " + order.getOrderNumber() + " cancelled", text);
+        });
+    }
+
+    // Generic email to the customer of an order (used by returns)
+    public void sendToCustomer(UUID orderId, String subject, String body) {
+        CustomerOrder order = orderRepository.findById(orderId).orElse(null);
+        if (order == null) {
+            return;
+        }
+        userRepository.findById(order.getUserId()).ifPresent(user -> sendAfterCommit(user.getEmail(), subject,
+                "Hello " + user.getFullName() + ",\n\n" + body + "\n\nKeian Luxandor"));
+    }
+
     // Amount in the smallest unit -> text.
     // 11615 + USD -> "$116.15";  3070000 + INR -> "Rs. 30,700.00" (Indian grouping)
-    static String money(long minorUnits, String currency) {
+    public static String money(long minorUnits, String currency) {
         if ("INR".equals(currency)) {
             return "Rs. " + indianGrouping(minorUnits);
         }

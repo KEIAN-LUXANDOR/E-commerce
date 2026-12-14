@@ -1,5 +1,7 @@
 package com.keianluxandor.backend.order;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
@@ -17,4 +19,10 @@ public record ShippingAddress(
         @Column(name = "ship_pincode", length = 10) String pincode,                     // postal code / ZIP
         @Column(name = "ship_country", nullable = false, length = 2) String country     // e.g. US
 ) {
+
+    // The website reads the country as "countryCode"; "country" is kept for older callers
+    @JsonProperty("countryCode")
+    public String countryCode() {
+        return country;
+    }
 }
