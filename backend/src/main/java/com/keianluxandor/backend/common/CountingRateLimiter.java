@@ -42,11 +42,14 @@ public class CountingRateLimiter {
         }
     }
 
-    // The visitor's address. With server.forward-headers-strategy=framework (production) this is the
-    // real client address behind Azure's front end, not the proxy's.
+    // Opaque per-address key for IP-based limits; plaintext addresses are never stored in counter keys.
     public static String clientIp(HttpServletRequest request) {
+        Object key = request.getAttribute(ClientIpFilter.RATE_LIMIT_KEY_ATTRIBUTE);
+        if (key instanceof String fingerprint && !fingerprint.isBlank()) {
+            return fingerprint;
+        }
         String ip = request.getRemoteAddr();
-        return ip == null ? "unknown" : ip;
+        return ClientIpFilter.fingerprint(ip == null ? "unknown" : ip, null);
     }
 
     // Once an hour, delete counters older than a day so the table stays small
