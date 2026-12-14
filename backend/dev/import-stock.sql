@@ -14,6 +14,8 @@
 -- Selling price (USD) = Total Price (USD) x markup, rounded.
 -- The database stores prices in cents (USD 116.15 = 11615) in the column price_paise.
 -- If "Total Price" is empty, Price (per carat) x Weight is used.
+-- Colour: white grades D to M, the lower ranges N, O-P ... Y-Z, or a fancy colour
+-- ("Fancy Color" = Yellow / Pink / ..., "Fancy Color Intensity" = Fancy Vivid / ..., "Fancy Color Overtone" = Pinkish / ...).
 -- Re-running with a newer sheet UPDATES stones by Stock # (price, availability, grades, photos).
 -- It never changes stock of stones already sold or reserved on our website.
 -- =====================================================================================
@@ -128,6 +130,8 @@ BEGIN
     IF btrim(replace(coalesce(h.c5, ''), chr(65279), '')) <> 'Clarity' THEN RAISE EXCEPTION 'Column 5 should be "Clarity" but the file has "%". Save the original supplier sheet as CSV UTF-8 without moving columns.', h.c5; END IF;
     IF btrim(replace(coalesce(h.c6, ''), chr(65279), '')) <> 'Color' THEN RAISE EXCEPTION 'Column 6 should be "Color" but the file has "%". Save the original supplier sheet as CSV UTF-8 without moving columns.', h.c6; END IF;
     IF btrim(replace(coalesce(h.c7, ''), chr(65279), '')) <> 'Fancy Color' THEN RAISE EXCEPTION 'Column 7 should be "Fancy Color" but the file has "%". Save the original supplier sheet as CSV UTF-8 without moving columns.', h.c7; END IF;
+    IF btrim(replace(coalesce(h.c8, ''), chr(65279), '')) <> 'Fancy Color Intensity' THEN RAISE EXCEPTION 'Column 8 should be "Fancy Color Intensity" but the file has "%". Save the original supplier sheet as CSV UTF-8 without moving columns.', h.c8; END IF;
+    IF btrim(replace(coalesce(h.c9, ''), chr(65279), '')) <> 'Fancy Color Overtone' THEN RAISE EXCEPTION 'Column 9 should be "Fancy Color Overtone" but the file has "%". Save the original supplier sheet as CSV UTF-8 without moving columns.', h.c9; END IF;
     IF btrim(replace(coalesce(h.c10, ''), chr(65279), '')) <> 'Price' THEN RAISE EXCEPTION 'Column 10 should be "Price" but the file has "%". Save the original supplier sheet as CSV UTF-8 without moving columns.', h.c10; END IF;
     IF btrim(replace(coalesce(h.c11, ''), chr(65279), '')) <> 'Total Price' THEN RAISE EXCEPTION 'Column 11 should be "Total Price" but the file has "%". Save the original supplier sheet as CSV UTF-8 without moving columns.', h.c11; END IF;
     IF btrim(replace(coalesce(h.c13, ''), chr(65279), '')) <> 'Image Link' THEN RAISE EXCEPTION 'Column 13 should be "Image Link" but the file has "%". Save the original supplier sheet as CSV UTF-8 without moving columns.', h.c13; END IF;
@@ -183,6 +187,8 @@ SELECT
     upper(pg_temp.clean(r.c5))                                    AS clarity_raw,
     upper(pg_temp.clean(r.c6))                                    AS color_raw,
     pg_temp.clean(r.c7)                                           AS fancy_color,
+    upper(regexp_replace(coalesce(pg_temp.clean(r.c8), ''), '\s+', ' ', 'g')) AS fancy_intensity_raw,
+    pg_temp.clean(r.c9)                                           AS fancy_overtone_raw,
     coalesce(pg_temp.num(r.c11), pg_temp.num(r.c10) * pg_temp.num(r.c4)) AS cost_usd,
     array_remove(ARRAY[pg_temp.clean(r.c13), pg_temp.clean(r.c14), pg_temp.clean(r.c15), pg_temp.clean(r.c16),
                        pg_temp.clean(r.c17), pg_temp.clean(r.c18), pg_temp.clean(r.c19)], NULL) AS links,
@@ -204,6 +210,7 @@ FROM stock_raw r;
 
 ALTER TABLE stock
     ADD COLUMN shape text, ADD COLUMN color text, ADD COLUMN clarity text, ADD COLUMN cut text,
+    ADD COLUMN color_type text, ADD COLUMN fancy_hue text, ADD COLUMN fancy_intensity text, ADD COLUMN fancy_overtone text,
     ADD COLUMN cut_invalid boolean, ADD COLUMN polish text, ADD COLUMN symmetry text,
     ADD COLUMN fluorescence text, ADD COLUMN lab text, ADD COLUMN origin text, ADD COLUMN growth_type text,
     ADD COLUMN certificate_number text, ADD COLUMN price_cents bigint,
@@ -223,7 +230,20 @@ UPDATE stock SET
         WHEN shape_raw IN ('HEART','HS','HT','HRT','HEART SHAPE') THEN 'HEART'
         WHEN shape_raw LIKE '%RADIANT%' OR shape_raw IN ('RAD','RA') THEN 'RADIANT'
     END,
-    color   = CASE WHEN fancy_color IS NULL AND color_raw IN ('D','E','F','G','H','I','J','K','L','M') THEN color_raw END,
+    -- White: D..M, or the lower ranges written "W-X" (stored "W_X"). Fancy: no white grade.
+    color_type = CASE WHEN fancy_color IS NULL THEN 'WHITE' ELSE 'FANCY' END,
+    color   = CASE WHEN fancy_color IS NULL
+                    AND replace(replace(color_raw, ' ', ''), '-', '_') IN ('D','E','F','G','H','I','J','K','L','M',
+                        'N','O_P','Q_R','S_T','U_V','W_X','Y_Z')
+               THEN replace(replace(color_raw, ' ', ''), '-', '_') END,
+    fancy_hue = CASE WHEN upper(btrim(fancy_color)) IN ('YELLOW','PINK','BLUE','GREEN','ORANGE','RED','PURPLE',
+                                                       'VIOLET','BROWN','GRAY','BLACK','WHITE')
+                     THEN upper(btrim(fancy_color))
+                     WHEN upper(btrim(fancy_color)) = 'GREY' THEN 'GRAY' END,
+    fancy_intensity = CASE WHEN fancy_intensity_raw IN ('FAINT','VERY LIGHT','LIGHT','FANCY LIGHT','FANCY',
+                                                        'FANCY INTENSE','FANCY VIVID','FANCY DEEP','FANCY DARK')
+                           THEN replace(fancy_intensity_raw, ' ', '_') END,
+    fancy_overtone = CASE WHEN fancy_overtone_raw ~ '^[A-Za-z ]{2,30}$' THEN initcap(fancy_overtone_raw) END,
     clarity = CASE WHEN clarity_raw IN ('FL','IF','VVS1','VVS2','VS1','VS2','SI1','SI2','I1','I2','I3') THEN clarity_raw END,
     cut = CASE
         WHEN cut_raw IN ('ID','IDEAL','I') THEN 'IDEAL'
@@ -256,8 +276,13 @@ UPDATE stock SET
                    WHERE l ~* '\.(jpe?g|png|webp)(\?.*)?$' ORDER BY n),
     video_url = (SELECT l FROM unnest(links) WITH ORDINALITY AS t(l, n)
                  WHERE l !~* '\.(jpe?g|png|webp)(\?.*)?$' AND l ~* '^https://' ORDER BY n LIMIT 1),
-    -- Every link should contain this stone's Stock #; otherwise it shows another stone
-    media_mismatch = EXISTS (SELECT 1 FROM unnest(links) l WHERE position(stock_no IN upper(l)) = 0);
+    -- Every link should contain this stone's Stock # or Certificate # (letters and numbers only,
+    -- so "SV-6-03A" matches "...-SV-6-03-A-DL"); otherwise it shows another stone
+    media_mismatch = EXISTS (SELECT 1 FROM unnest(links) l
+                             WHERE position(regexp_replace(stock_no, '[^A-Z0-9]', '', 'g')
+                                            IN regexp_replace(upper(l), '[^A-Z0-9]', '', 'g')) = 0
+                               AND (length(cert_raw) < 5
+                                    OR position(cert_raw IN regexp_replace(upper(l), '[^A-Z0-9]', '', 'g')) = 0));
 
 -- Problems that stop a row from being imported
 UPDATE stock s SET errors = array_remove(ARRAY[
@@ -266,8 +291,12 @@ UPDATE stock s SET errors = array_remove(ARRAY[
     CASE WHEN (SELECT count(*) FROM stock d WHERE d.stock_no = s.stock_no) > 1 THEN 'Stock # appears more than once in the file' END,
     CASE WHEN s.shape IS NULL THEN 'unknown shape "' || coalesce(s.shape_raw, '') || '"' END,
     CASE WHEN s.carat IS NULL OR s.carat <= 0 OR s.carat > 50 THEN 'invalid Weight' END,
-    CASE WHEN s.fancy_color IS NOT NULL THEN 'fancy colour diamonds are not supported yet'
-         WHEN s.color IS NULL THEN 'unknown Color "' || coalesce(s.color_raw, '') || '"' END,
+    CASE WHEN s.color_type = 'FANCY' AND s.fancy_hue IS NULL
+              THEN 'unknown Fancy Color "' || s.fancy_color || '"'
+         WHEN s.color_type = 'FANCY' AND s.fancy_intensity IS NULL
+              THEN 'missing or unknown Fancy Color Intensity "' || s.fancy_intensity_raw || '"'
+         WHEN s.color_type = 'WHITE' AND s.color IS NULL
+              THEN 'unknown Color "' || coalesce(s.color_raw, '') || '"' END,
     CASE WHEN s.clarity IS NULL THEN 'unknown Clarity "' || coalesce(s.clarity_raw, '') || '"' END,
     CASE WHEN s.cut_invalid THEN 'unknown Cut Grade "' || s.cut_raw || '"' END,
     CASE WHEN s.polish IS NULL THEN 'unknown or empty Polish "' || coalesce(s.polish_raw, '') || '"' END,
@@ -306,16 +335,23 @@ SELECT excel_row AS "Excel row", stock_no AS "Stock #", array_to_string(warnings
 FROM stock WHERE cardinality(errors) = 0 AND cardinality(warnings) > 0 ORDER BY excel_row;
 
 -- ---------- 5. Save the good rows ----------
+-- How the colour is written for people: "D", "W-X" or "Fancy Vivid Pinkish Orange"
+ALTER TABLE stock ADD COLUMN color_label text;
+UPDATE stock SET color_label = CASE
+    WHEN color_type = 'FANCY' THEN initcap(replace(fancy_intensity, '_', ' ')) || coalesce(' ' || fancy_overtone, '')
+                                   || ' ' || initcap(fancy_hue)
+    ELSE replace(color, '_', '-') END;
+
 CREATE TEMP TABLE good ON COMMIT DROP AS
 SELECT s.*,
        lower(s.stock_no) AS slug,
        EXISTS (SELECT 1 FROM products p WHERE p.slug = lower(s.stock_no)) AS already_in_shop,
-       to_char(s.carat, 'FM990.00') || ' ct ' || s.color || ' ' || s.clarity || ' ' || initcap(s.shape) || ' '
+       to_char(s.carat, 'FM990.00') || ' ct ' || s.color_label || ' ' || s.clarity || ' ' || initcap(s.shape) || ' '
            || CASE WHEN s.origin = 'LAB_GROWN' THEN 'Lab-grown' ELSE 'Natural' END || ' Diamond' AS name,
        to_char(s.carat, 'FM990.00') || ' carat ' || lower(s.shape) || ' '
            || CASE WHEN s.origin = 'LAB_GROWN' THEN 'lab-grown' ELSE 'natural' END || ' diamond'
            || coalesce(' (' || s.growth_type || ')', '')
-           || ', ' || s.color || ' colour, ' || s.clarity || ' clarity'
+           || ', ' || s.color_label || ' colour, ' || s.clarity || ' clarity'
            || coalesce(', ' || initcap(replace(s.cut, '_', ' ')) || ' cut', '')
            || ', ' || s.lab || ' certified'
            || coalesce(' (report ' || s.certificate_number || ')', '') || '.' AS description
@@ -336,10 +372,12 @@ SELECT gen_random_uuid(), p.id, g.stock_no, 'Single stone', g.price_cents, NULL,
 FROM good g JOIN products p ON p.slug = g.slug
 ON CONFLICT (sku) DO UPDATE SET price_paise = EXCLUDED.price_paise, active = true;
 
-INSERT INTO diamond_details (product_id, origin, shape, carat, color, clarity, cut, polish, symmetry,
+INSERT INTO diamond_details (product_id, origin, shape, carat, color, color_type, fancy_color, fancy_intensity,
+                             fancy_overtone, clarity, cut, polish, symmetry,
                              fluorescence, lab, quick_ship, certificate_number, growth_type,
                              length_mm, width_mm, depth_mm, table_pct, depth_pct, video_url)
-SELECT p.id, g.origin, g.shape, g.carat, g.color, g.clarity, g.cut, g.polish, g.symmetry,
+SELECT p.id, g.origin, g.shape, g.carat, g.color, g.color_type, g.fancy_hue, g.fancy_intensity,
+       CASE WHEN g.color_type = 'FANCY' THEN g.fancy_overtone END, g.clarity, g.cut, g.polish, g.symmetry,
        g.fluorescence, g.lab, false, g.certificate_number, g.growth_type,
        CASE WHEN g.length_mm > 0 AND g.length_mm < 100 THEN g.length_mm END,
        CASE WHEN g.width_mm  > 0 AND g.width_mm  < 100 THEN g.width_mm  END,
@@ -350,6 +388,8 @@ SELECT p.id, g.origin, g.shape, g.carat, g.color, g.clarity, g.cut, g.polish, g.
 FROM good g JOIN products p ON p.slug = g.slug
 ON CONFLICT (product_id) DO UPDATE SET
     origin = EXCLUDED.origin, shape = EXCLUDED.shape, carat = EXCLUDED.carat, color = EXCLUDED.color,
+    color_type = EXCLUDED.color_type, fancy_color = EXCLUDED.fancy_color,
+    fancy_intensity = EXCLUDED.fancy_intensity, fancy_overtone = EXCLUDED.fancy_overtone,
     clarity = EXCLUDED.clarity, cut = EXCLUDED.cut, polish = EXCLUDED.polish, symmetry = EXCLUDED.symmetry,
     fluorescence = EXCLUDED.fluorescence, lab = EXCLUDED.lab, certificate_number = EXCLUDED.certificate_number,
     growth_type = EXCLUDED.growth_type, length_mm = EXCLUDED.length_mm, width_mm = EXCLUDED.width_mm,

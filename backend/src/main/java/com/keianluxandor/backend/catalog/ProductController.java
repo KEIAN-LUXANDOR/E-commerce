@@ -31,7 +31,11 @@ public class ProductController {
             @RequestParam(name = "shape", required = false) List<DiamondGrades.Shape> shape,
             @RequestParam(name = "minCarat", required = false) BigDecimal minCarat,
             @RequestParam(name = "maxCarat", required = false) BigDecimal maxCarat,
+            // WHITE (D, E, F...) or FANCY (yellow, pink...)
+            @RequestParam(name = "colorType", required = false) DiamondGrades.ColorType colorType,
             @RequestParam(name = "color", required = false) List<DiamondGrades.Color> color,
+            @RequestParam(name = "fancyColor", required = false) List<DiamondGrades.FancyColor> fancyColor,
+            @RequestParam(name = "fancyIntensity", required = false) List<DiamondGrades.FancyIntensity> fancyIntensity,
             @RequestParam(name = "clarity", required = false) List<DiamondGrades.Clarity> clarity,
             @RequestParam(name = "cut", required = false) List<DiamondGrades.Cut> cut,
             @RequestParam(name = "polish", required = false) List<DiamondGrades.Finish> polish,
@@ -44,7 +48,8 @@ public class ProductController {
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size) {
 
-        DiamondFilter diamondFilter = new DiamondFilter(origin, shape, minCarat, maxCarat, color, clarity,
+        DiamondFilter diamondFilter = new DiamondFilter(origin, shape, minCarat, maxCarat,
+                colorType, color, fancyColor, fancyIntensity, clarity,
                 cut, polish, symmetry, fluorescence, lab, withImage, quickShip);
 
         return productService.searchActiveProducts(q, category, minPrice, maxPrice, diamondFilter, sort, page, size);

@@ -10,7 +10,10 @@ public record DiamondFilter(
         List<DiamondGrades.Shape> shapes,
         BigDecimal minCarat,
         BigDecimal maxCarat,
+        DiamondGrades.ColorType colorType,
         List<DiamondGrades.Color> colors,
+        List<DiamondGrades.FancyColor> fancyColors,
+        List<DiamondGrades.FancyIntensity> fancyIntensities,
         List<DiamondGrades.Clarity> clarities,
         List<DiamondGrades.Cut> cuts,
         List<DiamondGrades.Finish> polishes,
@@ -23,6 +26,8 @@ public record DiamondFilter(
     public DiamondFilter {
         shapes = clean(shapes);
         colors = clean(colors);
+        fancyColors = clean(fancyColors);
+        fancyIntensities = clean(fancyIntensities);
         clarities = clean(clarities);
         cuts = clean(cuts);
         polishes = clean(polishes);
@@ -33,9 +38,10 @@ public record DiamondFilter(
 
     // True if any filter needs the diamond_details table
     boolean needsDiamondDetails() {
-        return origin != null || minCarat != null || maxCarat != null || quickShipOnly
-                || !shapes.isEmpty() || !colors.isEmpty() || !clarities.isEmpty() || !cuts.isEmpty()
-                || !polishes.isEmpty() || !symmetries.isEmpty() || !fluorescences.isEmpty() || !labs.isEmpty();
+        return origin != null || minCarat != null || maxCarat != null || quickShipOnly || colorType != null
+                || !shapes.isEmpty() || !colors.isEmpty() || !fancyColors.isEmpty() || !fancyIntensities.isEmpty()
+                || !clarities.isEmpty() || !cuts.isEmpty() || !polishes.isEmpty() || !symmetries.isEmpty()
+                || !fluorescences.isEmpty() || !labs.isEmpty();
     }
 
     // Removes empty values (e.g. "color=") and duplicates

@@ -41,8 +41,14 @@ final class DiamondSpecifications {
                 if (filter.quickShipOnly()) {
                     where.add(cb.isTrue(d.<Boolean>get("quickShip")));
                 }
+                // WHITE or FANCY
+                if (filter.colorType() != null) {
+                    where.add(cb.equal(d.get("colorType"), filter.colorType()));
+                }
                 addIn(where, d, "shape", filter.shapes());
                 addIn(where, d, "color", filter.colors());
+                addIn(where, d, "fancyColor", filter.fancyColors());
+                addIn(where, d, "fancyIntensity", filter.fancyIntensities());
                 addIn(where, d, "clarity", filter.clarities());
                 addIn(where, d, "cut", filter.cuts());
                 addIn(where, d, "polish", filter.polishes());
