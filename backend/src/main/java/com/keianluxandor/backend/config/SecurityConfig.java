@@ -29,7 +29,10 @@ public class SecurityConfig {
             "/api/v1/auth/verify-email",
             "/api/v1/auth/resend-verification",
             "/api/v1/auth/forgot-password",
-            "/api/v1/auth/reset-password", "/api/v1/contact"
+            "/api/v1/auth/reset-password",
+            "/api/v1/contact",
+            "/api/v1/seller/register",
+            "/api/v1/seller/login"
     };
 
     @Bean
@@ -46,8 +49,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, PUBLIC_AUTH_POSTS).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                 .requestMatchers("/error").permitAll()
-                // Admin only: product management, all orders
+                // Admin only: product management, all orders, seller approval
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                // Seller only (seller sign-up and login above are public)
+                .requestMatchers("/api/v1/seller/**").hasRole("SELLER")
                 // Everything else needs a logged-in user
                 .anyRequest().authenticated())
             .exceptionHandling(ex -> ex

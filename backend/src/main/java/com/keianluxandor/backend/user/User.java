@@ -128,4 +128,11 @@ public class User {
         this.fullName = fullName;
         this.phone = phone;
     }
+    
+    // A seller account. It can only log in after an admin approves the seller application.
+    public static User newSeller(String email, String passwordHash, String fullName) {
+        User user = new User(email, passwordHash, fullName, null);
+        user.role = Role.SELLER;
+        return user;
+    }
 }
