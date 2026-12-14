@@ -1,21 +1,14 @@
 package com.keianluxandor.backend.auth;
 
-import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.keianluxandor.backend.common.ForbiddenException;
+import com.keianluxandor.backend.user.Role;
 import com.keianluxandor.backend.user.User;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,11 +29,11 @@ import jakarta.validation.Valid;
 public class AuthController {
 
     private final AuthService authService;
-    private final SecurityContextRepository securityContextRepository =
-            new HttpSessionSecurityContextRepository();
+    private final SessionLogin sessionLogin;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, SessionLogin sessionLogin) {
         this.authService = authService;
+        this.sessionLogin = sessionLogin;
     }
 
     @PostMapping("/register")
@@ -46,30 +41,19 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
     }
 
+    // Customers and admins. Sellers use /api/v1/seller/login, which also checks the admin's approval.
     @PostMapping("/login")
     public UserResponse login(@Valid @RequestBody LoginRequest body,
                               HttpServletRequest request,
                               HttpServletResponse response) {
         User user = authService.login(body);
 
-        // Give the browser a brand-new session ID after login (stops session fixation attacks)
-        if (request.getSession(false) != null) {
-            request.changeSessionId();
-        } else {
-            request.getSession(true);
+        if (user.getRole() == Role.SELLER) {
+            throw new ForbiddenException("USE_SELLER_LOGIN",
+                    "This is a seller account. Please use the seller login.");
         }
 
-        AuthUser principal = new AuthUser(user.getId(), user.getEmail(), user.getRole());
-        Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
-                principal,
-                null,
-                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())));
-
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(authentication);
-        SecurityContextHolder.setContext(context);
-        securityContextRepository.saveContext(context, request, response);
-
+        sessionLogin.start(user, request, response);
         return UserResponse.from(user);
     }
 
