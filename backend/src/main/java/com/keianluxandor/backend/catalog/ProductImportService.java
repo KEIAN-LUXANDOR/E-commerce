@@ -1,6 +1,8 @@
 package com.keianluxandor.backend.catalog;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.math.BigDecimal;
@@ -63,7 +65,7 @@ public class ProductImportService {
         List<Parsed> parsed = new ArrayList<>();
         int dataRows = 0;
 
-        try (Reader reader = new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8);
+        try (Reader reader = openCsv(file.getInputStream());
              CSVParser csv = CSVFormat.DEFAULT.builder()
                      .setHeader()
                      .setSkipHeaderRecord(true)
@@ -212,6 +214,17 @@ public class ProductImportService {
             valid = false;
         }
         return valid ? new Parsed(row, request) : null;
+    }
+
+    // UTF-8 reader that skips the hidden mark (BOM) Excel puts at the start of "CSV UTF-8" files.
+    // Without this the first column is read as "\uFEFFsku" and the file fails with: Missing column "sku".
+    static Reader openCsv(InputStream in) throws IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        reader.mark(1);
+        if (reader.read() != '\uFEFF') {
+            reader.reset();
+        }
+        return reader;
     }
 
     // "diamond.certificateNumber" -> "certificate_number", "pricePaise" -> "price"
