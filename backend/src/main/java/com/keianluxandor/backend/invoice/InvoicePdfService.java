@@ -1,6 +1,8 @@
 package com.keianluxandor.backend.invoice;
 
 import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import javax.imageio.ImageIO;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
@@ -178,7 +182,7 @@ public class InvoicePdfService {
         if (logo != null) {
             try {
                 Image img = Image.getInstance(logo);
-                img.scaleToFit(140, 48);
+                img.scaleToFit(190, 62);
                 img.setAlignment(Image.ALIGN_CENTER);
                 doc.add(img);
             } catch (Exception e) {   // a broken logo file never stops the invoice
@@ -586,12 +590,44 @@ public class InvoicePdfService {
             return null;
         }
         try (InputStream in = resource.getInputStream()) {
-            return in.readAllBytes();
+            return trimTransparent(in.readAllBytes());
         } catch (IOException e) {
             return null;
         }
     }
 
+    // Cuts away (almost) transparent borders, so a logo saved on a big empty canvas is shown at its real size
+    static byte[] trimTransparent(byte[] png) {
+        try {
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(png));
+            if (img == null || !img.getColorModel().hasAlpha()) {
+                return png;
+            }
+            int minX = img.getWidth();
+            int minY = img.getHeight();
+            int maxX = -1;
+            int maxY = -1;
+            for (int y = 0; y < img.getHeight(); y++) {
+                for (int x = 0; x < img.getWidth(); x++) {
+                    if ((img.getRGB(x, y) >>> 24) > 16) {
+                        minX = Math.min(minX, x);
+                        minY = Math.min(minY, y);
+                        maxX = Math.max(maxX, x);
+                        maxY = Math.max(maxY, y);
+                    }
+                }
+            }
+            if (maxX < 0) {
+                return png;
+            }
+            BufferedImage cut = img.getSubimage(minX, minY, maxX - minX + 1, maxY - minY + 1);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(cut, "png", out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            return png;
+        }
+    }
     private static String join(String sep, String... parts) {
         List<String> kept = new ArrayList<>();
         for (String p : parts) {
