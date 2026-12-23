@@ -6,16 +6,21 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.keianluxandor.backend.auth.EmailRateLimiter;
 import com.keianluxandor.backend.common.NotFoundException;
 import com.keianluxandor.backend.common.PageResponse;
+import com.keianluxandor.backend.mail.EmailService;
 
-// "Contact us" messages: saved in the database and shown on the admin dashboard (no emails are sent)
+// "Contact us" messages: saved in the database, shown on the admin dashboard, and emailed to the shop
+// (SHOP_NOTIFICATION_EMAIL, e.g. info@keianluxandor.com). "Reply" on that email goes straight to the customer.
 @Service
 public class ContactService {
 
@@ -24,10 +29,16 @@ public class ContactService {
 
     private final ContactMessageRepository repository;
     private final EmailRateLimiter rateLimiter;
+    private final EmailService emailService;
+    private final String notifyEmail;
 
-    public ContactService(ContactMessageRepository repository, EmailRateLimiter rateLimiter) {
+    public ContactService(ContactMessageRepository repository, EmailRateLimiter rateLimiter,
+                          EmailService emailService,
+                          @Value("${app.notifications.email:}") String notifyEmail) {
         this.repository = repository;
         this.rateLimiter = rateLimiter;
+        this.emailService = emailService;
+        this.notifyEmail = notifyEmail.trim();
     }
 
     @Transactional
@@ -44,6 +55,30 @@ public class ContactService {
         }
         ContactMessage saved = repository.save(new ContactMessage(userId, request));
         log.info("Contact message {} received", saved.getId());   // the message text is never logged
+        notifyShop(saved);
+    }
+
+    // Emails the shop about the new message, once it is safely saved
+    private void notifyShop(ContactMessage m) {
+        if (notifyEmail.isBlank()) {
+            return;
+        }
+        String subject = "New contact message from " + m.getName()
+                + (m.getSubject() == null ? "" : ": " + m.getSubject());
+        String body = "Name: " + m.getName()
+                + "\nEmail: " + m.getEmail()
+                + (m.getPhone() == null ? "" : "\nPhone: " + m.getPhone())
+                + (m.getSubject() == null ? "" : "\nSubject: " + m.getSubject())
+                + (m.getOrderNumber() == null ? "" : "\nOrder: " + m.getOrderNumber())
+                + "\n\n" + m.getMessage()
+                + "\n\nReply to this email to answer the customer, or open the admin dashboard.";
+        String customerEmail = m.getEmail();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                emailService.send(notifyEmail, subject, body, customerEmail);
+            }
+        });
     }
 
     @Transactional(readOnly = true)

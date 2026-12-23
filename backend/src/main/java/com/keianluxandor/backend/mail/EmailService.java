@@ -35,6 +35,16 @@ public class EmailService {
     // The email body (which contains the secret link) is never logged.
     @Async
     public void send(String to, String subject, String text) {
+        deliver(to, subject, text, replyTo);
+    }
+
+    // Same, with its own reply-to address (e.g. a contact message: "Reply" goes to the customer)
+    @Async
+    public void send(String to, String subject, String text, String replyToAddress) {
+        deliver(to, subject, text, replyToAddress == null || replyToAddress.isBlank() ? replyTo : replyToAddress);
+    }
+
+    private void deliver(String to, String subject, String text, String replyToAddress) {
 
         if (!enabled) {
             log.debug("Email sending is disabled. Skipping: {}", subject);
@@ -49,9 +59,9 @@ public class EmailService {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
-            // Customer replies go to the shop's real mailbox, not to the no-reply address
-            if (replyTo != null && !replyTo.isBlank()) {
-                message.setReplyTo(replyTo);
+            // Replies go to a real mailbox, not to the no-reply address
+            if (replyToAddress != null && !replyToAddress.isBlank()) {
+                message.setReplyTo(replyToAddress);
             }
             message.setTo(to);
             message.setSubject(subject);
